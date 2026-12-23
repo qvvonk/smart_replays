@@ -127,6 +127,7 @@ def restart_replay_buffering():
 
     while not obs.obs_output_can_begin_data_capture(replay_output, 0):
         time.sleep(0.1)
+    obs.obs_output_release(replay_output)
     _print("Replay buffering stopped.")
     _print("Starting replay buffering...")
     obs.obs_frontend_replay_buffer_start()
