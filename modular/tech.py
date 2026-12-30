@@ -12,7 +12,7 @@
 #  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 #  GNU Affero General Public License for more details.
 
-from .globals import user32
+from .globals import CONSTANTS, user32
 
 import ctypes
 from ctypes import wintypes
@@ -29,6 +29,13 @@ GetTickCount64.restype = ctypes.c_ulonglong
 class LASTINPUTINFO(ctypes.Structure):
     _fields_ = [("cbSize", wintypes.UINT),
                 ("dwTime", wintypes.DWORD)]
+
+
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD),
+                ("rcMonitor", wintypes.RECT),
+                ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD)]
 
 
 def _print(*values, sep: str | None = None, end: str | None = None, file=None, flush: bool = False):
@@ -88,8 +95,39 @@ def get_time_since_last_input() -> int:
     if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last_input_info)):
         current_time = GetTickCount64()
         idle_time_ms = current_time - last_input_info.dwTime
-        return idle_time_ms // 1000
+        return max(idle_time_ms // 1000, 0)
     return 0
+
+
+def is_fullscreen_app_active() -> bool:
+    """
+    Checks if the current active window is a fullscreen app (not the desktop, lock screen, etc.).
+    """
+    hwnd = wintypes.HWND(user32.GetForegroundWindow())
+    window = wintypes.RECT()
+    if not hwnd or not user32.GetWindowRect(hwnd, ctypes.byref(window)):
+        return False
+
+    # With the taskbar hidden, a regular maximized window covers the whole screen too, but it has a title bar.
+    style = user32.GetWindowLongW(hwnd, -16)  # GWL_STYLE
+    if style & 0x01000000 and style & 0x00C00000 == 0x00C00000:  # WS_MAXIMIZE and WS_CAPTION
+        return False
+
+    monitor_info = MONITORINFO()
+    monitor_info.cbSize = ctypes.sizeof(MONITORINFO)
+    monitor = wintypes.HMONITOR(user32.MonitorFromWindow(hwnd, 2))  # MONITOR_DEFAULTTONEAREST
+    if not user32.GetMonitorInfoW(monitor, ctypes.byref(monitor_info)):
+        return False
+
+    screen = monitor_info.rcMonitor
+    if (window.left > screen.left or window.top > screen.top
+            or window.right < screen.right or window.bottom < screen.bottom):
+        return False
+
+    try:
+        return get_executable_path(get_active_window_pid()).name.lower() not in CONSTANTS.SHELL_EXECUTABLES
+    except (OSError, RuntimeError):
+        return True  # Games running as administrator or protected by an anti-cheat don't let us read their path.
 
 
 def create_hard_link(file_path: Path | str, links_folder: Path | str) -> None:

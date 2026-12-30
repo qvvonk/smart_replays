@@ -13,13 +13,15 @@
 #  GNU Affero General Public License for more details.
 
 
-from .globals import VARIABLES
+from .globals import VARIABLES, PN
 from .obs_related import get_replay_buffer_max_time, restart_replay_buffering
-from .tech import get_time_since_last_input, get_active_window_pid, get_executable_path, _print
+from .tech import (get_time_since_last_input, get_active_window_pid, get_executable_path,
+                   is_fullscreen_app_active, _print)
 
 import obspython as obs
 from threading import Thread
 from contextlib import suppress
+import time
 
 
 def restart_replay_buffering_callback():
@@ -33,6 +35,8 @@ def restart_replay_buffering_callback():
 
     replay_length = get_replay_buffer_max_time()
     last_input_time = get_time_since_last_input()
+    if VARIABLES.last_fullscreen_time is not None:
+        last_input_time = min(last_input_time, int(time.monotonic() - VARIABLES.last_fullscreen_time))
     if last_input_time < replay_length:
         next_call = int((replay_length - last_input_time) * 1000)
         next_call = next_call if next_call >= 2000 else 2000
@@ -46,6 +50,16 @@ def restart_replay_buffering_callback():
     # Otherwise it can "stuck" at stopping state.
     Thread(target=restart_replay_buffering, daemon=True).start()
     # I don't re-add this callback to timer again, cz it will be automatically added in on buffering start callback.
+
+
+def update_last_fullscreen_time():
+    """
+    Remembers when a fullscreen app was last active, if the user wants it to delay the restart of replay buffering.
+    """
+    if not obs.obs_data_get_bool(VARIABLES.script_settings, PN.PROP_RESTART_BUFFER_LOOP_FULLSCREEN):
+        VARIABLES.last_fullscreen_time = None
+    elif is_fullscreen_app_active():
+        VARIABLES.last_fullscreen_time = time.monotonic()
 
 
 def append_clip_exe_history():

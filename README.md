@@ -123,6 +123,8 @@ If you face similar problems, you can enable cyclic restart of the replay buffer
 
 Note that this mode “looks” at the time of the last mouse or keyboard input. If no input is made within the time specified in the OBS Replay Buffer settings (`Settings` -> `Output` -> `Maximum Replay Time`), the script will automatically restart the replay buffer. In the opposite case the restart will be delayed for the maximum replay time.
 
+Windows doesn't count gamepad input, so the replay buffer may be restarted while you are playing with a gamepad. To avoid this, enable `Also delay the scheduled restart while a fullscreen app is active`. Fullscreen videos delay the restart too, and games in a window don't.
+
 
 ## Restarting the replay buffer after saving a clip
 OBS doesn't know the time the clip was saved. This means that after saving OBS continues recording without clearing the buffer, which may be inconvenient for some people.
