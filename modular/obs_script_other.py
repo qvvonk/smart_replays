@@ -16,7 +16,8 @@ from .globals import VARIABLES, CONSTANTS, ClipNamingModes, VideoNamingModes, Po
 
 from .tech import _print
 from .obs_related import get_base_path
-from .other_callbacks import restart_replay_buffering_callback, append_clip_exe_history
+from .other_callbacks import (restart_replay_buffering_callback, append_clip_exe_history,
+                              update_last_fullscreen_time)
 from .obs_events_callbacks import (on_buffer_save_callback,
                                    on_buffer_recording_started_callback,
                                    on_buffer_recording_stopped_callback,
@@ -50,6 +51,7 @@ def script_defaults(s):
     obs.obs_data_set_default_int(s, PN.PROP_POPUP_PATH_DISPLAY_MODE, PopupPathDisplayModes.FULL_PATH.value)
 
     obs.obs_data_set_default_int(s, PN.PROP_RESTART_BUFFER_LOOP, 3600)
+    obs.obs_data_set_default_bool(s, PN.PROP_RESTART_BUFFER_LOOP_FULLSCREEN, False)
     obs.obs_data_set_default_bool(s, PN.PROP_RESTART_BUFFER, True)
 
     arr = obs.obs_data_array_create()
@@ -104,6 +106,7 @@ def script_load(script_settings):
 def script_unload():
     obs.timer_remove(append_clip_exe_history)
     obs.timer_remove(restart_replay_buffering_callback)
+    obs.timer_remove(update_last_fullscreen_time)
 
     _print("Script unloaded.")
 

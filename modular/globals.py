@@ -38,6 +38,9 @@ class CONSTANTS:
         {"value": "C:\\Windows\\explorer.exe > Desktop", "selected": False, "hidden": False},
         {"value": f"{sys.executable} > OBS", "selected": False, "hidden": False}
     )
+    # Windows shell and lock screen: they can cover the whole screen, but it doesn't mean that the user is active.
+    SHELL_EXECUTABLES = ("explorer.exe", "lockapp.exe", "startmenuexperiencehost.exe",
+                         "searchhost.exe", "searchapp.exe", "shellexperiencehost.exe")
 
 
 class VARIABLES:
@@ -49,6 +52,7 @@ class VARIABLES:
     script_settings = None
     hotkey_ids: dict = {}
     force_mode = None
+    last_fullscreen_time: float | None = None  # time.monotonic() when a fullscreen app was last seen active
 
 
 class ConfigTypes(Enum):
@@ -142,6 +146,7 @@ class PropertiesNames:
     PROP_RESTART_BUFFER = "restart_buffer"
     PROP_RESTART_BUFFER_LOOP = "restart_buffer_loop"
     TXT_RESTART_BUFFER_LOOP = "restart_buffer_loop_desc"
+    PROP_RESTART_BUFFER_LOOP_FULLSCREEN = "restart_buffer_loop_fullscreen"
 
     # Hotkeys
     HK_SAVE_BUFFER_MODE_1 = "save_buffer_force_mode_1"

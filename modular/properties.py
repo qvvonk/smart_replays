@@ -484,6 +484,12 @@ To disable scheduled restarts, set the value to 0.""",
 
     obs.obs_properties_add_bool(
         props=group_obj,
+        name=PN.PROP_RESTART_BUFFER_LOOP_FULLSCREEN,
+        description="Also delay the scheduled restart while a fullscreen app is active (for playing with a gamepad)"
+    )
+
+    obs.obs_properties_add_bool(
+        props=group_obj,
         name=PN.PROP_RESTART_BUFFER,
         description="Restart replay buffer after clip saving"
     )

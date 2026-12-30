@@ -219,6 +219,9 @@ class CONSTANTS:
         {"value": "C:\\Windows\\explorer.exe > Desktop", "selected": False, "hidden": False},
         {"value": f"{sys.executable} > OBS", "selected": False, "hidden": False}
     )
+    # Windows shell and lock screen: they can cover the whole screen, but it doesn't mean that the user is active.
+    SHELL_EXECUTABLES = ("explorer.exe", "lockapp.exe", "startmenuexperiencehost.exe",
+                         "searchhost.exe", "searchapp.exe", "shellexperiencehost.exe")
 
 
 class VARIABLES:
@@ -230,6 +233,7 @@ class VARIABLES:
     script_settings = None
     hotkey_ids: dict = {}
     force_mode = None
+    last_fullscreen_time: float | None = None  # time.monotonic() when a fullscreen app was last seen active
 
 
 class ConfigTypes(Enum):
@@ -323,6 +327,7 @@ class PropertiesNames:
     PROP_RESTART_BUFFER = "restart_buffer"
     PROP_RESTART_BUFFER_LOOP = "restart_buffer_loop"
     TXT_RESTART_BUFFER_LOOP = "restart_buffer_loop_desc"
+    PROP_RESTART_BUFFER_LOOP_FULLSCREEN = "restart_buffer_loop_fullscreen"
 
     # Hotkeys
     HK_SAVE_BUFFER_MODE_1 = "save_buffer_force_mode_1"
@@ -846,6 +851,12 @@ To disable scheduled restarts, set the value to 0.""",
 
     obs.obs_properties_add_bool(
         props=group_obj,
+        name=PN.PROP_RESTART_BUFFER_LOOP_FULLSCREEN,
+        description="Also delay the scheduled restart while a fullscreen app is active (for playing with a gamepad)"
+    )
+
+    obs.obs_properties_add_bool(
+        props=group_obj,
         name=PN.PROP_RESTART_BUFFER,
         description="Restart replay buffer after clip saving"
     )
@@ -1086,6 +1097,13 @@ class LASTINPUTINFO(ctypes.Structure):
                 ("dwTime", wintypes.DWORD)]
 
 
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD),
+                ("rcMonitor", wintypes.RECT),
+                ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD)]
+
+
 def _print(*values, sep: str | None = None, end: str | None = None, file=None, flush: bool = False):
     str_time = datetime.now().strftime(f"%d.%m.%Y %H:%M:%S")
     print(f"[{str_time}]", *values, sep=sep, end=end, file=file, flush=flush)
@@ -1145,6 +1163,37 @@ def get_time_since_last_input() -> int:
         idle_time_ms = current_time - last_input_info.dwTime
         return max(idle_time_ms // 1000, 0)
     return 0
+
+
+def is_fullscreen_app_active() -> bool:
+    """
+    Checks if the current active window is a fullscreen app (not the desktop, lock screen, etc.).
+    """
+    hwnd = wintypes.HWND(user32.GetForegroundWindow())
+    window = wintypes.RECT()
+    if not hwnd or not user32.GetWindowRect(hwnd, ctypes.byref(window)):
+        return False
+
+    # With the taskbar hidden, a regular maximized window covers the whole screen too, but it has a title bar.
+    style = user32.GetWindowLongW(hwnd, -16)  # GWL_STYLE
+    if style & 0x01000000 and style & 0x00C00000 == 0x00C00000:  # WS_MAXIMIZE and WS_CAPTION
+        return False
+
+    monitor_info = MONITORINFO()
+    monitor_info.cbSize = ctypes.sizeof(MONITORINFO)
+    monitor = wintypes.HMONITOR(user32.MonitorFromWindow(hwnd, 2))  # MONITOR_DEFAULTTONEAREST
+    if not user32.GetMonitorInfoW(monitor, ctypes.byref(monitor_info)):
+        return False
+
+    screen = monitor_info.rcMonitor
+    if (window.left > screen.left or window.top > screen.top
+            or window.right < screen.right or window.bottom < screen.bottom):
+        return False
+
+    try:
+        return get_executable_path(get_active_window_pid()).name.lower() not in CONSTANTS.SHELL_EXECUTABLES
+    except (OSError, RuntimeError):
+        return True  # Games running as administrator or protected by an anti-cheat don't let us read their path.
 
 
 def create_hard_link(file_path: Path | str, links_folder: Path | str) -> None:
@@ -1516,6 +1565,7 @@ def on_buffer_recording_started_callback(event):
     # Start replay buffer auto restart loop.
     if restart_loop_time := obs.obs_data_get_int(VARIABLES.script_settings, PN.PROP_RESTART_BUFFER_LOOP):
         obs.timer_add(restart_replay_buffering_callback, restart_loop_time * 1000)
+        obs.timer_add(update_last_fullscreen_time, 1000)
 
 
 def on_buffer_recording_stopped_callback(event):
@@ -1528,6 +1578,7 @@ def on_buffer_recording_stopped_callback(event):
 
     obs.timer_remove(append_clip_exe_history)
     obs.timer_remove(restart_replay_buffering_callback)
+    obs.timer_remove(update_last_fullscreen_time)
     VARIABLES.clip_exe_history.clear()
 
 
@@ -1595,6 +1646,8 @@ def restart_replay_buffering_callback():
 
     replay_length = get_replay_buffer_max_time()
     last_input_time = get_time_since_last_input()
+    if VARIABLES.last_fullscreen_time is not None:
+        last_input_time = min(last_input_time, int(time.monotonic() - VARIABLES.last_fullscreen_time))
     if last_input_time < replay_length:
         next_call = int((replay_length - last_input_time) * 1000)
         next_call = next_call if next_call >= 2000 else 2000
@@ -1608,6 +1661,16 @@ def restart_replay_buffering_callback():
     # Otherwise it can "stuck" at stopping state.
     Thread(target=restart_replay_buffering, daemon=True).start()
     # I don't re-add this callback to timer again, cz it will be automatically added in on buffering start callback.
+
+
+def update_last_fullscreen_time():
+    """
+    Remembers when a fullscreen app was last active, if the user wants it to delay the restart of replay buffering.
+    """
+    if not obs.obs_data_get_bool(VARIABLES.script_settings, PN.PROP_RESTART_BUFFER_LOOP_FULLSCREEN):
+        VARIABLES.last_fullscreen_time = None
+    elif is_fullscreen_app_active():
+        VARIABLES.last_fullscreen_time = time.monotonic()
 
 
 def append_clip_exe_history():
@@ -1671,6 +1734,7 @@ def script_defaults(s):
     obs.obs_data_set_default_int(s, PN.PROP_POPUP_PATH_DISPLAY_MODE, PopupPathDisplayModes.FULL_PATH.value)
 
     obs.obs_data_set_default_int(s, PN.PROP_RESTART_BUFFER_LOOP, 3600)
+    obs.obs_data_set_default_bool(s, PN.PROP_RESTART_BUFFER_LOOP_FULLSCREEN, False)
     obs.obs_data_set_default_bool(s, PN.PROP_RESTART_BUFFER, True)
 
     arr = obs.obs_data_array_create()
@@ -1725,6 +1789,7 @@ def script_load(script_settings):
 def script_unload():
     obs.timer_remove(append_clip_exe_history)
     obs.timer_remove(restart_replay_buffering_callback)
+    obs.timer_remove(update_last_fullscreen_time)
 
     _print("Script unloaded.")
 

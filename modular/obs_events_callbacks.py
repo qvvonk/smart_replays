@@ -16,7 +16,8 @@ from .globals import VARIABLES, PN, CONSTANTS, PopupPathDisplayModes
 from .tech import _print
 from .obs_related import get_replay_buffer_max_time, restart_replay_buffering
 from .script_helpers import notify
-from .other_callbacks import restart_replay_buffering_callback, append_clip_exe_history, append_video_exe_history
+from .other_callbacks import (restart_replay_buffering_callback, append_clip_exe_history, append_video_exe_history,
+                              update_last_fullscreen_time)
 from .save_buffer import move_clip_file
 from pathlib import Path
 
@@ -42,6 +43,7 @@ def on_buffer_recording_started_callback(event):
     # Start replay buffer auto restart loop.
     if restart_loop_time := obs.obs_data_get_int(VARIABLES.script_settings, PN.PROP_RESTART_BUFFER_LOOP):
         obs.timer_add(restart_replay_buffering_callback, restart_loop_time * 1000)
+        obs.timer_add(update_last_fullscreen_time, 1000)
 
 
 def on_buffer_recording_stopped_callback(event):
@@ -54,6 +56,7 @@ def on_buffer_recording_stopped_callback(event):
 
     obs.timer_remove(append_clip_exe_history)
     obs.timer_remove(restart_replay_buffering_callback)
+    obs.timer_remove(update_last_fullscreen_time)
     VARIABLES.clip_exe_history.clear()
 
 
